@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HashVault — Hash Decryptor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0a0a0f;
+    --surface:  #111118;
+    --surface2: #18181f;
+    --border:   #2a2a35;
+    --border2:  #3a3a48;
+    --text:     #e8e8f0;
+    --muted:    #666680;
+    --accent:   #00ff9d;
+    --accent2:  #00cc7a;
+    --danger:   #ff4d6d;
+    --warn:     #ffb627;
+    --info:     #4d9fff;
+    --mono:     'JetBrains Mono', monospace;
+    --sans:     'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,157,0.015) 2px, rgba(0,255,157,0.015) 4px);
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* NAV */
+  nav {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 2rem;
+    height: 56px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,10,15,0.95);
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(8px);
+  }
+  .nav-brand {
+    font-family: var(--sans);
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: -0.5px;
+  }
+  .nav-brand span { color: var(--text); font-weight: 400; }
+  .nav-tabs { display: flex; gap: 4px; }
+  .nav-tab {
+    padding: 6px 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    color: var(--muted);
+    background: transparent;
+    transition: all 0.15s;
+  }
+  .nav-tab:hover { color: var(--text); border-color: var(--border); }
+  .nav-tab.active { color: var(--accent); border-color: var(--accent); background: rgba(0,255,157,0.06); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); display: inline-block; margin-right: 8px; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* LAYOUT */
+  .page { display: none; padding: 2rem; max-width: 1100px; margin: 0 auto; }
+  .page.active { display: block; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+  /* PAGE HEADER */
+  .page-header { margin-bottom: 2rem; }
+  .page-header h1 { font-family: var(--sans); font-size: 28px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+  .page-header p { color: var(--muted); font-size: 12px; }
+
+  /* GRID */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
+  .col-span-2 { grid-column: span 2; }
+
+  /* CARDS */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.25rem;
+  }
+  .card-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1rem;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title::after { content:''; flex:1; height:1px; background: linear-gradient(90deg, var(--border), transparent); }
+
+  /* STAT CARDS */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; }
+  .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 6px; }
+  .stat-value { font-family: var(--sans); font-size: 26px; font-weight: 700; color: var(--text); line-height: 1; }
+  .stat-value.green { color: var(--accent); }
+  .stat-value.red   { color: var(--danger); }
+  .stat-value.blue  { color: var(--info); }
+
+  /* FORMS */
+  label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); display: block; margin-bottom: 6px; }
+  input[type=text], input[type=number], textarea, select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(0,255,157,0.08); }
+  textarea { resize: vertical; height: 80px; }
+  select option { background: var(--surface2); }
+  .field { margin-bottom: 1rem; }
+
+  /* TYPE SELECTOR */
+  .type-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .type-pill {
+    padding: 5px 12px; font-size: 11px; font-family: var(--mono);
+    border: 1px solid var(--border); border-radius: 20px;
+    cursor: pointer; color: var(--muted); background: transparent;
+    transition: all 0.15s;
+  }
+  .type-pill:hover { border-color: var(--border2); color: var(--text); }
+  .type-pill.active { border-color: var(--accent); color: var(--accent); background: rgba(0,255,157,0.07); }
+
+  /* ATTACK TABS */
+  .attack-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+  .attack-tab {
+    padding: 8px 16px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+    cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent;
+    margin-bottom: -1px; transition: all 0.15s; background: transparent;
+  }
+  .attack-tab:hover { color: var(--text); }
+  .attack-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .attack-panel { display: none; }
+  .attack-panel.active { display: block; }
+
+  /* BUTTONS */
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 9px 18px; font-family: var(--mono); font-size: 12px;
+    border: 1px solid var(--border2); border-radius: 6px;
+    cursor: pointer; background: transparent; color: var(--text);
+    transition: all 0.15s; letter-spacing: 0.03em;
+  }
+  .btn:hover { background: var(--surface2); border-color: var(--text); }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 500; }
+  .btn-primary:hover { background: var(--accent2); border-color: var(--accent2); }
+  .btn-danger { border-color: var(--danger); color: var(--danger); }
+  .btn-danger:hover { background: rgba(255,77,109,0.1); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 1.25rem; }
+
+  /* PROGRESS */
+  .progress-wrap { margin-top: 1rem; display: none; }
+  .progress-bar { height: 2px; background: var(--border); border-radius: 1px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.1s; box-shadow: 0 0 8px var(--accent); }
+
+  /* LOG */
+  .log-box {
+    background: #07070c;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+    font-size: 11px;
+    height: 100px;
+    overflow-y: auto;
+    margin-top: 10px;
+    line-height: 1.8;
+    display: none;
+  }
+  .log-line { animation: fadein 0.2s; }
+  @keyframes fadein { from{opacity:0} to{opacity:1} }
+  .log-ok   { color: var(--accent); }
+  .log-err  { color: var(--danger); }
+  .log-info { color: var(--muted); }
+
+  /* RESULT */
+  .result-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.25rem;
+    margin-top: 1rem;
+    display: none;
+  }
+  .result-box.cracked { border-color: var(--accent); box-shadow: 0 0 20px rgba(0,255,157,0.1); }
+  .result-box.failed  { border-color: var(--danger); }
+  .result-row { display: flex; justify-content: space-between; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 12px; gap: 1rem; }
+  .result-row:last-child { border-bottom: none; }
+  .result-key { color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; flex-shrink: 0; padding-top: 2px; }
+  .result-val { color: var(--text); font-weight: 500; word-break: break-all; text-align: right; }
+  .result-val.green { color: var(--accent); }
+  .result-val.red   { color: var(--danger); }
+  .result-val.big   { font-family: var(--sans); font-size: 20px; }
+
+  /* TABLE */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead th { color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: 0.08em; font-weight: 400; padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody td { padding: 9px 10px; color: var(--text); vertical-align: middle; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 500; }
+  .badge-green { background: rgba(0,255,157,0.12); color: var(--accent); border: 1px solid rgba(0,255,157,0.25); }
+  .badge-red   { background: rgba(255,77,109,0.12); color: var(--danger); border: 1px solid rgba(255,77,109,0.25); }
+  .badge-gray  { background: rgba(102,102,128,0.2); color: var(--muted); border: 1px solid var(--border); }
+  .badge-blue  { background: rgba(77,159,255,0.12); color: var(--info); border: 1px solid rgba(77,159,255,0.25); }
+
+  /* DETECTED PILL */
+  .detected-pill {
+    display: none; margin-top: 8px;
+    font-size: 11px; padding: 4px 10px; border-radius: 20px;
+    background: rgba(77,159,255,0.1); color: var(--info); border: 1px solid rgba(77,159,255,0.3);
+    width: fit-content;
+  }
+
+  /* EMPTY STATE */
+  .empty { text-align: center; padding: 3rem; color: var(--muted); }
+  .empty svg { margin-bottom: 1rem; opacity: 0.3; }
+
+  /* WORDLIST PANEL */
+  .wordlist-controls { display: flex; gap: 8px; align-items: flex-end; }
+  .wordlist-controls .field { flex: 1; margin: 0; }
+  .word-count { font-size: 11px; color: var(--muted); margin-bottom: 1rem; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* RESPONSIVE */
+  @media(max-width: 700px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .col-span-2 { grid-column: span 1; }
+    nav { padding: 0 1rem; }
+    .page { padding: 1rem; }
+    .nav-brand span { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand">HashVault<span> // decryptor</span></div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" data-page="crack">
+      <span class="status-dot"></span>crack
+    </button>
+    <button class="nav-tab" data-page="history">history</button>
+    <button class="nav-tab" data-page="known">known hashes</button>
+    <button class="nav-tab" data-page="wordlist">wordlist</button>
+    <button class="nav-tab" data-page="stats">stats</button>
+  </div>
+</nav>
+
+<!-- ══════════════════════════ CRACK PAGE ══════════════════════════ -->
+<div class="page active" id="page-crack">
+  <div class="page-header">
+    <h1>Crack a Hash</h1>
+    <p>Identify, attack, and verify hash values — results saved to database automatically</p>
+  </div>
+
+  <div class="grid-2">
+    <!-- INPUT COLUMN -->
+    <div style="display:flex;flex-direction:column;gap:1rem">
+      <div class="card">
+        <div class="card-title">hash input</div>
+        <div class="field">
+          <label>paste hash</label>
+          <textarea id="hashInput" placeholder="5f4dcc3b5aa765d61d8327deb882cf99&#10;or any MD5 / SHA-1 / SHA-256 / SHA-512 / NTLM" spellcheck="false"></textarea>
+          <div class="detected-pill" id="detectedPill"></div>
+        </div>
+        <div class="field">
+          <label>hash type override</label>
+          <div class="type-pills">
+            <button class="type-pill active" data-type="auto">auto</button>
+            <button class="type-pill" data-type="md5">MD5</button>
+            <button class="type-pill" data-type="sha1">SHA-1</button>
+            <button class="type-pill" data-type="sha256">SHA-256</button>
+            <button class="type-pill" data-type="sha512">SHA-512</button>
+            <button class="type-pill" data-type="ntlm">NTLM</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">attack mode</div>
+        <div class="attack-tabs">
+          <button class="attack-tab active" data-tab="wordlist">wordlist</button>
+          <button class="attack-tab" data-tab="brute">brute force</button>
+          <button class="attack-tab" data-tab="verify">verify</button>
+        </div>
+
+        <div class="attack-panel active" id="panel-wordlist">
+          <p style="color:var(--muted);font-size:11px;margin-bottom:12px">
+            Try the built-in wordlist + your custom words. DB-cached results return instantly.
+          </p>
+          <div class="field">
+            <label>custom words (one per line)</label>
+            <textarea id="customWords" style="height:60px" placeholder="mypassword&#10;company2024&#10;Summer@1"></textarea>
+          </div>
+        </div>
+
+        <div class="attack-panel" id="panel-brute">
+          <p style="color:var(--muted);font-size:11px;margin-bottom:12px">
+            Enumerate all combinations. Practical up to length 4–5 for MD5/SHA-1.
+          </p>
+          <div class="grid-2" style="gap:12px">
+            <div class="field" style="margin:0">
+              <label>charset</label>
+              <select id="bruteCharset">
+                <option value="digits">0–9 digits</option>
+                <option value="lower">a–z lowercase</option>
+                <option value="upper">A–Z uppercase</option>
+                <option value="alphanum" selected>a–z + 0–9</option>
+                <option value="all">a–z + A–Z + 0–9</option>
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>max length</label>
+              <input type="number" id="bruteMax" value="4" min="1" max="6">
+            </div>
+          </div>
+        </div>
+
+        <div class="attack-panel" id="panel-verify">
+          <p style="color:var(--muted);font-size:11px;margin-bottom:12px">
+            Hash a known plaintext and compare. Confirms hash type and logs the match.
+          </p>
+          <div class="field">
+            <label>plaintext</label>
+            <input type="text" id="verifyPlain" placeholder="password123">
+          </div>
+          <div class="field">
+            <label>algorithm</label>
+            <select id="verifyAlgo">
+              <option value="md5">MD5</option>
+              <option value="sha1">SHA-1</option>
+              <option value="sha256" selected>SHA-256</option>
+              <option value="sha512">SHA-512</option>
+              <option value="ntlm">NTLM</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="runBtn">▶ run</button>
+          <button class="btn" id="clearBtn">⌫ clear</button>
+          <button class="btn" id="copyBtn" style="display:none">⎘ copy plaintext</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- OUTPUT COLUMN -->
+    <div style="display:flex;flex-direction:column;gap:1rem">
+      <div class="card">
+        <div class="card-title">output</div>
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        </div>
+        <div class="log-box" id="logBox"></div>
+        <div class="result-box" id="resultBox"></div>
+        <div id="outputPlaceholder" style="color:var(--muted);font-size:12px;text-align:center;padding:2rem 0">
+          Results will appear here after running an attack.
+        </div>
+      </div>
+
+      <div class="card" id="recentCard">
+        <div class="card-title">recent db hits</div>
+        <div id="recentList" style="color:var(--muted);font-size:11px">Loading...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ HISTORY PAGE ══════════════════════════ -->
+<div class="page" id="page-history">
+  <div class="page-header">
+    <h1>Crack History</h1>
+    <p>All hash crack attempts — success and failure — stored in SQLite</p>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
+    <button class="btn btn-danger" id="clearHistoryBtn">✕ clear history</button>
+  </div>
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>hash</th><th>type</th><th>plaintext</th><th>algo</th><th>method</th><th>status</th><th>tried</th><th>date</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="9" class="empty">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ KNOWN HASHES PAGE ══════════════════════════ -->
+<div class="page" id="page-known">
+  <div class="page-header">
+    <h1>Known Hashes</h1>
+    <p>Cache of cracked hashes — instant lookup on repeat encounters</p>
+  </div>
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>hash</th><th>plaintext</th><th>algorithm</th><th>source</th><th>added</th>
+          </tr>
+        </thead>
+        <tbody id="knownBody">
+          <tr><td colspan="6" class="empty">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ WORDLIST PAGE ══════════════════════════ -->
+<div class="page" id="page-wordlist">
+  <div class="page-header">
+    <h1>Wordlist Manager</h1>
+    <p>Manage the dictionary used for wordlist attacks</p>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title">add words</div>
+      <div class="field">
+        <label>words (one per line)</label>
+        <textarea id="newWords" style="height:140px" placeholder="wordone&#10;wordtwo&#10;hunter2&#10;Summer2024!"></textarea>
+      </div>
+      <button class="btn btn-primary" id="addWordsBtn">+ add to wordlist</button>
+      <div id="addWordsMsg" style="margin-top:8px;font-size:11px;color:var(--accent);display:none"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">current wordlist</div>
+      <div class="word-count" id="wordCount">Loading...</div>
+      <div style="max-height:200px;overflow-y:auto;font-size:11px;color:var(--muted);line-height:2" id="wordPreview">...</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ STATS PAGE ══════════════════════════ -->
+<div class="page" id="page-stats">
+  <div class="page-header">
+    <h1>Statistics</h1>
+    <p>Database and performance overview</p>
+  </div>
+  <div class="stat-grid" id="statGrid">
+    <div class="stat-card"><div class="stat-label">total attempts</div><div class="stat-value" id="s-total">—</div></div>
+    <div class="stat-card"><div class="stat-label">cracked</div><div class="stat-value green" id="s-cracked">—</div></div>
+    <div class="stat-card"><div class="stat-label">failed</div><div class="stat-value red" id="s-failed">—</div></div>
+    <div class="stat-card"><div class="stat-label">known hashes</div><div class="stat-value blue" id="s-known">—</div></div>
+    <div class="stat-card"><div class="stat-label">wordlist size</div><div class="stat-value" id="s-wl">—</div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title">by algorithm</div>
+      <div id="algoBreakdown" style="font-size:12px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">by attack method</div>
+      <div id="methodBreakdown" style="font-size:12px"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';  // same origin
+
+// ── State ──────────────────────────────────────────────────────────────────────
+let selectedType = 'auto';
+let currentAttackTab = 'wordlist';
+let lastPlaintext = null;
+let running = false;
+
+// ── Navigation ─────────────────────────────────────────────────────────────────
+document.querySelectorAll('.nav-tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.nav-tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    const page = document.getElementById('page-' + t.dataset.page);
+    if (page) { page.classList.add('active'); loadPage(t.dataset.page); }
+  });
+});
+
+function loadPage(name) {
+  if (name === 'history')  loadHistory();
+  if (name === 'known')    loadKnown();
+  if (name === 'wordlist') loadWordlist();
+  if (name === 'stats')    loadStats();
+  if (name === 'crack')    loadRecent();
+}
+
+// ── Type pills ─────────────────────────────────────────────────────────────────
+document.querySelectorAll('.type-pill').forEach(p => {
+  p.addEventListener('click', () => {
+    document.querySelectorAll('.type-pill').forEach(x => x.classList.remove('active'));
+    p.classList.add('active');
+    selectedType = p.dataset.type;
+  });
+});
+
+// ── Attack tabs ────────────────────────────────────────────────────────────────
+document.querySelectorAll('.attack-tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.attack-tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.attack-panel').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    currentAttackTab = t.dataset.tab;
+    document.getElementById('panel-' + currentAttackTab).classList.add('active');
+  });
+});
+
+// ── Hash detection ─────────────────────────────────────────────────────────────
+document.getElementById('hashInput').addEventListener('input', () => {
+  const h = document.getElementById('hashInput').value.trim();
+  const pill = document.getElementById('detectedPill');
+  const type = detectType(h);
+  if (type && h.length) {
+    pill.textContent = '⊕ detected: ' + type;
+    pill.style.display = 'block';
+  } else { pill.style.display = 'none'; }
+});
+
+function detectType(h) {
+  if (!h) return null;
+  if (/^\$2[aby]\$/.test(h)) return 'bcrypt';
+  if (/^[a-fA-F0-9]+$/.test(h)) {
+    const l = h.length;
+    if (l === 32) return 'MD5 / NTLM (32 chars)';
+    if (l === 40) return 'SHA-1 (40 chars)';
+    if (l === 64) return 'SHA-256 (64 chars)';
+    if (l === 128) return 'SHA-512 (128 chars)';
+  }
+  return null;
+}
+
+// ── Crack ──────────────────────────────────────────────────────────────────────
+document.getElementById('runBtn').addEventListener('click', runCrack);
+document.getElementById('clearBtn').addEventListener('click', clearAll);
+document.getElementById('copyBtn').addEventListener('click', () => {
+  if (lastPlaintext) navigator.clipboard.writeText(lastPlaintext).then(() => {
+    const b = document.getElementById('copyBtn');
+    b.textContent = '✓ copied!';
+    setTimeout(() => b.textContent = '⎘ copy plaintext', 1500);
+  });
+});
+
+async function runCrack() {
+  if (running) return;
+  const hash = document.getElementById('hashInput').value.trim();
+  if (!hash) { appendLog('⚠ no hash provided', 'log-err'); return; }
+
+  running = true;
+  lastPlaintext = null;
+  document.getElementById('runBtn').textContent = '⏳ running...';
+  document.getElementById('copyBtn').style.display = 'none';
+  document.getElementById('outputPlaceholder').style.display = 'none';
+  document.getElementById('progressWrap').style.display = 'block';
+  document.getElementById('logBox').style.display = 'block';
+  document.getElementById('resultBox').style.display = 'none';
+  document.getElementById('logBox').innerHTML = '';
+  setProgress(0);
+
+  const payload = { hash, forceAlgo: selectedType };
+
+  if (currentAttackTab === 'wordlist') {
+    const custom = document.getElementById('customWords').value.split('\n').map(s => s.trim()).filter(Boolean);
+    payload.mode = 'wordlist';
+    payload.customWords = custom;
+    appendLog('▸ wordlist attack — checking db cache first...', 'log-info');
+  } else if (currentAttackTab === 'brute') {
+    payload.mode = 'brute';
+    payload.charset = document.getElementById('bruteCharset').value;
+    payload.maxLen  = document.getElementById('bruteMax').value;
+    appendLog(`▸ brute force — charset: ${payload.charset}, max len: ${payload.maxLen}`, 'log-info');
+    appendLog('  this may take a while for longer lengths...', 'log-info');
+  } else if (currentAttackTab === 'verify') {
+    payload.mode = 'verify';
+    payload.plaintext = document.getElementById('verifyPlain').value;
+    payload.algorithm = document.getElementById('verifyAlgo').value;
+    appendLog(`▸ verifying plaintext with ${payload.algorithm}...`, 'log-info');
+  }
+
+  setProgress(30);
+  try {
+    const res = await fetch(API + '/api/crack', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    setProgress(100);
+    handleResult(data);
+  } catch(e) {
+    appendLog('✗ server error: ' + e.message, 'log-err');
+    showResult({ status: 'error', error: e.message });
+  }
+
+  running = false;
+  document.getElementById('runBtn').textContent = '▶ run';
+  loadRecent();
+}
+
+function handleResult(data) {
+  if (data.error) {
+    appendLog('✗ ' + data.error, 'log-err');
+    showResult({ '⚠ error': data.error });
+    return;
+  }
+  if (data.status === 'cracked' || data.status === 'match') {
+    appendLog(`✓ ${data.status === 'match' ? 'match confirmed' : 'cracked'}: "${data.plaintext}"`, 'log-ok');
+    lastPlaintext = data.plaintext;
+    document.getElementById('copyBtn').style.display = 'inline-flex';
+    showResult({
+      'status':    { v: data.status === 'match' ? 'MATCH ✓' : 'CRACKED ✓', cls: 'green big' },
+      'plaintext': { v: data.plaintext, cls: 'green' },
+      'algorithm': { v: data.algorithm },
+      'method':    { v: data.method || '—' },
+      'tried':     { v: data.tried !== undefined ? data.tried.toLocaleString() + ' combos' : '—' }
+    }, 'cracked');
+  } else if (data.status === 'not_found') {
+    appendLog('✗ not found after ' + (data.tried || 0).toLocaleString() + ' attempts', 'log-err');
+    showResult({
+      'status':  { v: 'NOT FOUND', cls: 'red' },
+      'tried':   { v: (data.tried || 0).toLocaleString() + ' combos' },
+      'method':  { v: data.method || '—' },
+      'suggest': { v: 'try brute force or add custom words' }
+    }, 'failed');
+  } else if (data.status === 'no_match') {
+    appendLog('✗ no match', 'log-err');
+    showResult({
+      'status':   { v: 'NO MATCH', cls: 'red' },
+      'computed': { v: (data.computed || '').slice(0, 32) + '…' },
+      'algorithm':{ v: data.algorithm }
+    }, 'failed');
+  } else if (data.status === 'unsupported') {
+    appendLog('⚠ ' + data.message, 'log-err');
+    showResult({ 'info': { v: data.message } });
+  }
+}
+
+function showResult(fields, cls = '') {
+  const box = document.getElementById('resultBox');
+  box.className = 'result-box ' + cls;
+  box.style.display = 'block';
+  box.innerHTML = Object.entries(fields).map(([k, v]) => {
+    const val = typeof v === 'object' ? v : { v };
+    return `<div class="result-row">
+      <span class="result-key">${k}</span>
+      <span class="result-val ${val.cls || ''}">${val.v}</span>
+    </div>`;
+  }).join('');
+}
+
+function appendLog(msg, cls = 'log-info') {
+  const lb = document.getElementById('logBox');
+  const d = document.createElement('div');
+  d.className = 'log-line ' + cls;
+  d.textContent = msg;
+  lb.appendChild(d);
+  lb.scrollTop = lb.scrollHeight;
+}
+
+function setProgress(p) {
+  document.getElementById('progressFill').style.width = Math.min(100, p) + '%';
+}
+
+function clearAll() {
+  document.getElementById('hashInput').value = '';
+  document.getElementById('customWords').value = '';
+  document.getElementById('verifyPlain').value = '';
+  document.getElementById('logBox').innerHTML = '';
+  document.getElementById('logBox').style.display = 'none';
+  document.getElementById('progressWrap').style.display = 'none';
+  document.getElementById('resultBox').style.display = 'none';
+  document.getElementById('detectedPill').style.display = 'none';
+  document.getElementById('outputPlaceholder').style.display = 'block';
+  document.getElementById('copyBtn').style.display = 'none';
+  setProgress(0);
+  lastPlaintext = null;
+}
+
+// ── Recent ─────────────────────────────────────────────────────────────────────
+async function loadRecent() {
+  try {
+    const res = await fetch(API + '/api/stats');
+    const data = await res.json();
+    const container = document.getElementById('recentList');
+    if (!data.recent || data.recent.length === 0) {
+      container.textContent = 'No history yet.';
+      return;
+    }
+    container.innerHTML = data.recent.map(r => `
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:11px">
+        <span style="color:var(--muted)">${r.hash.slice(0,16)}…</span>
+        <span style="${r.status==='cracked'?'color:var(--accent)':'color:var(--danger)'}">${r.plaintext || r.status}</span>
+      </div>`).join('');
+  } catch {}
+}
+
+// ── History ────────────────────────────────────────────────────────────────────
+async function loadHistory() {
+  try {
+    const res = await fetch(API + '/api/history');
+    const rows = await res.json();
+    const tbody = document.getElementById('historyBody');
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="9" class="empty">No history yet</td></tr>'; return; }
+    tbody.innerHTML = rows.map(r => `<tr>
+      <td style="color:var(--muted)">${r.id}</td>
+      <td title="${r.hash}">${r.hash.slice(0,20)}…</td>
+      <td><span class="badge badge-gray">${r.hash_type || '?'}</span></td>
+      <td style="color:var(--accent)">${r.plaintext || '—'}</td>
+      <td>${r.algorithm || '—'}</td>
+      <td><span class="badge badge-blue">${r.method || '—'}</span></td>
+      <td><span class="badge ${r.status==='cracked'?'badge-green':'badge-red'}">${r.status}</span></td>
+      <td style="color:var(--muted)">${(r.tried_count||0).toLocaleString()}</td>
+      <td style="color:var(--muted)">${r.cracked_at ? r.cracked_at.slice(0,16) : '—'}</td>
+    </tr>`).join('');
+  } catch(e) {
+    document.getElementById('historyBody').innerHTML = `<tr><td colspan="9" style="color:var(--danger)">Error loading: ${e.message}</td></tr>`;
+  }
+}
+
+document.getElementById('clearHistoryBtn').addEventListener('click', async () => {
+  if (!confirm('Clear all history?')) return;
+  await fetch(API + '/api/history', { method: 'DELETE' });
+  loadHistory();
+});
+
+// ── Known hashes ───────────────────────────────────────────────────────────────
+async function loadKnown() {
+  try {
+    const res = await fetch(API + '/api/known');
+    const rows = await res.json();
+    const tbody = document.getElementById('knownBody');
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty">No known hashes yet — crack some first!</td></tr>'; return; }
+    tbody.innerHTML = rows.map(r => `<tr>
+      <td style="color:var(--muted)">${r.id}</td>
+      <td title="${r.hash}">${r.hash.slice(0,32)}…</td>
+      <td style="color:var(--accent)">${r.plaintext}</td>
+      <td><span class="badge badge-gray">${r.algorithm}</span></td>
+      <td><span class="badge badge-blue">${r.source}</span></td>
+      <td style="color:var(--muted)">${r.added_at ? r.added_at.slice(0,16) : '—'}</td>
+    </tr>`).join('');
+  } catch(e) {
+    document.getElementById('knownBody').innerHTML = `<tr><td colspan="6" style="color:var(--danger)">${e.message}</td></tr>`;
+  }
+}
+
+// ── Wordlist ───────────────────────────────────────────────────────────────────
+async function loadWordlist() {
+  try {
+    const res = await fetch(API + '/api/wordlist');
+    const words = await res.json();
+    document.getElementById('wordCount').textContent = `${words.length.toLocaleString()} words in database`;
+    document.getElementById('wordPreview').textContent = words.slice(0, 80).join('  ·  ') + (words.length > 80 ? '  …' : '');
+  } catch {}
+}
+
+document.getElementById('addWordsBtn').addEventListener('click', async () => {
+  const raw = document.getElementById('newWords').value;
+  const words = raw.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!words.length) return;
+  try {
+    const res = await fetch(API + '/api/wordlist/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ words })
+    });
+    const data = await res.json();
+    const msg = document.getElementById('addWordsMsg');
+    msg.textContent = `✓ Added ${data.added} new word(s)`;
+    msg.style.display = 'block';
+    setTimeout(() => msg.style.display = 'none', 3000);
+    document.getElementById('newWords').value = '';
+    loadWordlist();
+  } catch {}
+});
+
+// ── Stats ──────────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const res = await fetch(API + '/api/stats');
+    const d = await res.json();
+    document.getElementById('s-total').textContent   = d.total;
+    document.getElementById('s-cracked').textContent = d.cracked;
+    document.getElementById('s-failed').textContent  = d.failed;
+    document.getElementById('s-known').textContent   = d.known;
+    document.getElementById('s-wl').textContent      = d.wordlist;
+
+    const algoDiv = document.getElementById('algoBreakdown');
+    if (!d.byAlgo.length) { algoDiv.textContent = 'No data yet'; }
+    else algoDiv.innerHTML = d.byAlgo.map(r => `
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--muted)">${r.algorithm}</span>
+        <span style="color:var(--accent)">${r.c}</span>
+      </div>`).join('');
+
+    const methodDiv = document.getElementById('methodBreakdown');
+    if (!d.byMethod.length) { methodDiv.textContent = 'No data yet'; }
+    else methodDiv.innerHTML = d.byMethod.map(r => `
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--muted)">${r.method}</span>
+        <span style="color:var(--info)">${r.c}</span>
+      </div>`).join('');
+  } catch {}
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────────
+loadRecent();
+</script>
+</body>
+</html>
